@@ -505,4 +505,121 @@ with tab_tl:
                 st.markdown(f"**Status:** `{res['stoch_status']}`")
                 sc1, sc2 = st.columns(2)
                 sc1.metric("FullK", f"{res['k_now']:.1f}")
-                sc2.metric("FullD", f"{
+                sc2.metric("FullD", f"{res['d_now']:.1f}")
+                st.caption(f"Bull Pullback Zone: **40 – 55** | 20 EMA: **${res['ema_fast']:.2f}** | 50 EMA: **${res['ema_slow']:.2f}**")
+
+            with col_p:
+                st.subheader(f"2️⃣ Swing Target Pro V4.3 ({proj_days}D)")
+                dec_txt = "LONG FAVORED" if res["decision"] == 1 else ("SHORT FAVORED" if res["decision"] == -1 else "NEUTRAL")
+                st.markdown(f"**Decision:** `{dec_txt}`")
+                pc1, pc2 = st.columns(2)
+                pc1.metric("Long Prob / R:R", f"{res['long_prob']*100:.1f}% / {res['long_rr']:.2f}x" if not np.isnan(res["long_prob"]) else "N/A")
+                pc2.metric("Short Prob / R:R", f"{res['short_prob']*100:.1f}% / {res['short_rr']:.2f}x" if not np.isnan(res["short_prob"]) else "N/A")
+                st.caption(
+                    f"Long Trend: **{res['long_trend_score']}/3** (EV **${res['long_ev']:.2f}**) | "
+                    f"Short Trend: **{res['short_trend_score']}/3** (EV **${res['short_ev']:.2f}**)"
+                )
+
+            st.divider()
+            st.subheader("Target & Stop Levels")
+            lv1, lv2, lv3, lv4 = st.columns(4)
+            lv1.metric("80% / 50% UP", f"${res['up80']:.2f} / ${res['up50']:.2f}")
+            lv2.metric("Long Stop (1.5 ATR)", f"${res['long_stop']:.2f}")
+            lv3.metric("80% / 50% DN", f"${res['dn80']:.2f} / ${res['dn50']:.2f}")
+            lv4.metric("Short Stop (1.5 ATR)", f"${res['short_stop']:.2f}")
+
+# ---------------------------------------------------------------------
+# TAB 1: CORE EQUITY STOCK PICKER
+# ---------------------------------------------------------------------
+with tab1:
+    st.header("🏛️ Core Equity Stock Picker (GARP + Institutional Trend)")
+    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1, 1])
+    with c1:
+        max_pegy_eq = st.slider("Max Lynch PEGY", 0.25, 3.0, 1.25, 0.05)
+    with c2:
+        min_vel_eq = st.slider("Min EPS Velocity (%)", -20, 60, 10, 5)
+    with c3:
+        require_uptrend = st.checkbox("Require Price > Rising 50 & 200 SMA", value=True)
+    with c4:
+        require_rs_pos = st.checkbox("Require Outperforming SPY (60D)", value=True)
+
+    df_core, deep_dive_data = run_batch_scan(core_list)
+    if not df_core.empty:
+        eq_df = df_core.copy()
+        eq_df["PEGY_num"] = pd.to_numeric(eq_df["Lynch PEGY"], errors="coerce")
+        eq_df["Vel_num"] = pd.to_numeric(eq_df["EPS Velocity (%)"], errors="coerce")
+        eq_df["RS_num"] = pd.to_numeric(eq_df["RS vs SPY 60D (%)"], errors="coerce")
+
+        eq_filtered = eq_df[
+            (eq_df["PEGY_num"].notna()) & (eq_df["PEGY_num"] > 0)
+            & (eq_df["PEGY_num"] <= max_pegy_eq) & (eq_df["Vel_num"] >= min_vel_eq)
+        ]
+        if require_uptrend and "Ticker" in eq_filtered.columns:
+            eq_filtered = eq_filtered[eq_filtered["Ticker"].map(lambda x: deep_dive_data.get(x, {}).get("trend_aligned", False))]
+        if require_rs_pos and "RS_num" in eq_filtered.columns:
+            eq_filtered = eq_filtered[eq_filtered["RS_num"] > 0]
+
+        display_cols = [
+            "Ticker", "Equity Grade", "Price", "Lynch PEGY", "P/E",
+            "EPS Velocity (%)", "Div Yield (%)", "FCF Yield (%)",
+            "RS vs SPY 60D (%)", "EMA 21", "SMA 50", "SMA 200", "Market Cap ($B)",
+        ]
+        st.dataframe(eq_filtered[display_cols] if not eq_filtered.empty else eq_df[display_cols], use_container_width=True, hide_index=True)
+
+# ---------------------------------------------------------------------
+# TAB 2: MONTHLY OTM BREAKOUT RADAR
+# ---------------------------------------------------------------------
+with tab2:
+    st.header("⚡ Monthly OTM Breakout Radar (21–35 DTE)")
+    if not df_core.empty:
+        otm_df = df_core.copy()
+        otm_df["Squeeze Flag"] = otm_df["Squeeze"].map(lambda x: "🔥" if x else "-")
+        otm_cols = [
+            "Ticker", "Setup", "Price", "ATR %", "Rel Vol", "Avg Vol (M)",
+            "RS vs SPY 60D (%)", "% Off 52W High", "Above 21 EMA", "Above 50 SMA", "Squeeze Flag",
+        ]
+        st.dataframe(otm_df[otm_cols].sort_values(by=["Rel Vol", "ATR %"], ascending=False), use_container_width=True, hide_index=True)
+
+# ---------------------------------------------------------------------
+# TAB 3: FUNDAMENTAL PRE-FLIGHT
+# ---------------------------------------------------------------------
+with tab3:
+    st.header("🛡️ Fundamental Pre-Flight (Go / No-Go)")
+    pf_t = st.text_input("Enter any ticker for a quick Go / No-Go check:", value="BLZE").strip().upper()
+    if pf_t:
+        pf = fetch_ticker_metrics(pf_t, get_spy_60d_return())
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Price", f"${pf['Price']:.2f}" if pd.notna(pf["Price"]) else "N/A")
+        c2.metric("Lynch PEGY", f"{pf['Lynch PEGY']:.2f}" if pd.notna(pf["Lynch PEGY"]) else "N/A")
+        c3.metric("RS vs SPY (60D)", f"{pf['RS vs SPY 60D (%)']:+.2f}%")
+        c4.metric("Grade", pf["Equity Grade"])
+
+# ---------------------------------------------------------------------
+# TAB 4: SPECULATIVE SWING SCANNER
+# ---------------------------------------------------------------------
+with tab4:
+    st.header("🔥 Speculative Common Stock Breakout & Reversal Scanner")
+    sc1, sc2, sc3, sc4 = st.columns(4)
+    with sc1:
+        min_price = st.number_input("Min Price ($)", value=1.0, step=0.5)
+    with sc2:
+        max_price = st.number_input("Max Price ($)", value=40.0, step=5.0)
+    with sc3:
+        min_avg_vol = st.number_input("Min Avg Vol (M)", value=0.5, step=0.25)
+    with sc4:
+        min_drawdown = st.slider("Min % Off 52W High", 0, 90, 35)
+
+    df_spec, _ = run_batch_scan(spec_list)
+    if not df_spec.empty:
+        sp = df_spec[
+            (df_spec["Price"].notna()) & (df_spec["Price"] >= min_price)
+            & (df_spec["Price"] <= max_price) & (df_spec["Avg Vol (M)"] >= min_avg_vol)
+            & (df_spec["% Off 52W High"].fillna(0) >= min_drawdown)
+        ].copy()
+        sp["Squeeze Flag"] = sp["Squeeze"].map(lambda x: "🔥" if x else "-")
+        sp_cols = [
+            "Ticker", "Setup", "Price", "ATR %", "Rel Vol", "Avg Vol (M)",
+            "% Off 52W High", "% Off 52W Low", "RS vs SPY 60D (%)",
+            "Above 21 EMA", "Above 50 SMA", "Squeeze Flag",
+        ]
+        st.dataframe(sp[sp_cols].sort_values(by=["Rel Vol", "ATR %"], ascending=False) if not sp.empty else df_spec[sp_cols], use_container_width=True, hide_index=True)
