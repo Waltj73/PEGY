@@ -619,18 +619,22 @@ with tab_equity:
             & (eq_df["Vel_num"] >= min_vel_eq)
         ]
 
-        if require_uptrend:
+       ticker_col = "Ticker" if "Ticker" in eq_filtered.columns else ("Symbol" if "Symbol" in eq_filtered.columns else None)
+
+        if require_uptrend and ticker_col:
             eq_filtered = eq_filtered[
-                eq_filtered["Ticker"].map(lambda x: deep_dive_data.get(x, {}).get("trend_aligned", False))
+                eq_filtered[ticker_col].map(lambda x: deep_dive_data.get(x, {}).get("trend_aligned", False))
             ]
 
         # Ensure RS vs SPY 60D (%) column exists before filtering/sorting
         if "RS vs SPY 60D (%)" not in eq_filtered.columns:
-            eq_filtered["RS vs SPY 60D (%)"] = eq_filtered["Ticker"].map(
-                lambda x: deep_dive_data.get(x, {}).get("rs_vs_spy_60d", 0.0)
-            )
-            if "RS vs SPY 60D (%)" not in df.columns:
-                st.warning(f"Added fallback 'RS vs SPY 60D (%)' column. Actual df columns: {list(df.columns)}")
+            if ticker_col:
+                eq_filtered["RS vs SPY 60D (%)"] = eq_filtered[ticker_col].map(
+                    lambda x: deep_dive_data.get(x, {}).get("rs_vs_spy_60d", 0.0)
+                )
+            else:
+                eq_filtered["RS vs SPY 60D (%)"] = 0.0
+            st.warning(f"Actual df columns: {list(df.columns)} | Rows in df: {len(df)}")
 
         if require_rs_pos:
             eq_filtered = eq_filtered[
