@@ -623,13 +623,27 @@ with tab_equity:
             eq_filtered = eq_filtered[
                 eq_filtered["Ticker"].map(lambda x: deep_dive_data.get(x, {}).get("trend_aligned", False))
             ]
-        if require_rs_pos:
-            eq_filtered = eq_filtered[eq_filtered["RS vs SPY 60D (%)"] > 0]
 
-        eq_filtered = eq_filtered.sort_values(
-            by=["Equity Grade", "RS vs SPY 60D (%)", "Lynch PEGY"],
-            ascending=[True, False, True]
-        ).reset_index(drop=True)
+        # Ensure RS vs SPY 60D (%) column exists before filtering/sorting
+        if "RS vs SPY 60D (%)" not in eq_filtered.columns:
+            eq_filtered["RS vs SPY 60D (%)"] = eq_filtered["Ticker"].map(
+                lambda x: deep_dive_data.get(x, {}).get("rs_vs_spy_60d", 0.0)
+            )
+            if "RS vs SPY 60D (%)" not in df.columns:
+                st.warning(f"Added fallback 'RS vs SPY 60D (%)' column. Actual df columns: {list(df.columns)}")
+
+        if require_rs_pos:
+            eq_filtered = eq_filtered[
+                pd.to_numeric(eq_filtered["RS vs SPY 60D (%)"], errors="coerce") > 0
+            ]
+
+        sort_cols = [c for c in ["Equity Grade", "RS vs SPY 60D (%)", "Lynch PEGY"] if c in eq_filtered.columns]
+        sort_asc = [c != "RS vs SPY 60D (%)" for c in sort_cols]
+        if sort_cols:
+            eq_filtered = eq_filtered.sort_values(
+                by=sort_cols,
+                ascending=sort_asc
+            ).reset_index(drop=True)
 
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Passing Equity Candidates", len(eq_filtered))
